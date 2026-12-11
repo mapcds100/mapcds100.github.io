@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Race to 100%!</title>
+<meta name="claude:search" content="A kid-friendly race chart showing what share of families in each of eight preschool classrooms have donated. Each class is an animal runner moving along a lane toward a checkered 100% finish line, with leader and biggest-jump callouts and a day-by-day table. Data loads from a CSV file that is updated daily.">
+<style>
+  /* ====== EASY SETTINGS (edit these) ====================================== */
+  /* Colors: one per lane, in the same order as the CSV columns.            */
+  :root {
+    --surface: #ffffff;
+    --track: #f4f1ea;
+    --lane-line: #ffffff;
+    --text-primary: #1f1f1f;
+    --text-secondary: #5e5e5e;
+    --accent: #f47230;
+    --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --series-4: #f2a600;
+    --series-5: #ee7fac; --series-6: #008a17; --series-7: #6a4ce2; --series-8: #ec4647;
+  }
+  /* ======================================================================= */
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--surface); color: var(--text-primary);
+    font-family: "Trebuchet MS", "Segoe UI", system-ui, -apple-system, sans-serif; }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 18px 16px 24px; }
+
+  header { text-align: center; margin-bottom: 14px; }
+  h1 { margin: 0; font-size: clamp(28px, 6vw, 46px); letter-spacing: .5px; line-height: 1.1; }
+  h1 .flag { display: inline-block; animation: wave 1.6s ease-in-out infinite; transform-origin: 20% 90%; }
+  @keyframes wave { 0%,100% { transform: rotate(-8deg); } 50% { transform: rotate(10deg); } }
+  .tagline { margin: 6px 0 0; font-size: clamp(15px, 2.6vw, 19px); color: var(--text-secondary); }
+
+  .stats { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin: 14px 0 16px; }
+  .stat { background: var(--track); border-radius: 14px; padding: 8px 16px; text-align: center; min-width: 150px; }
+  .stat .big { font-size: 22px; font-weight: 700; }
+  .stat .small { font-size: 13px; color: var(--text-secondary); }
+
+  /* Race track */
+  .race { position: relative; background: var(--track); border-radius: 18px; padding: 10px 12px 26px; }
+  .lane { display: grid; grid-template-columns: 128px 1fr 58px; align-items: center; gap: 10px;
+          height: 52px; border-bottom: 3px dashed var(--lane-line); position: relative; }
+  .lane:last-of-type { border-bottom: none; }
+  .name { font-weight: 700; font-size: 15px; text-align: right; line-height: 1.1; overflow-wrap: anywhere; }
+  .name .rank { display: block; font-weight: 400; font-size: 12px; color: var(--text-secondary); }
+  .run { position: relative; height: 100%; }
+  .bar { position: absolute; left: 0; top: 50%; height: 14px; transform: translateY(-50%);
+         border-radius: 0 7px 7px 0; width: 0; transition: width 1.6s cubic-bezier(.2,.8,.2,1); opacity: .9; }
+  .runner { position: absolute; top: 50%; left: 0; transform: translate(-50%, -55%);
+            font-size: 32px; line-height: 1; transition: left 1.6s cubic-bezier(.2,.8,.2,1);
+            filter: drop-shadow(0 2px 1px rgba(0,0,0,.18)); cursor: default; z-index: 2; }
+  .runner.bounce { animation: hop .5s ease-in-out infinite alternate; }
+  @keyframes hop { from { margin-top: 0; } to { margin-top: -7px; } }
+  .pct { font-weight: 700; font-size: 18px; text-align: left; font-variant-numeric: tabular-nums; }
+  .pct .delta { display: block; font-size: 11px; font-weight: 400; color: var(--text-secondary); }
+
+  /* Milestones + finish line, drawn over the run column */
+  .marks { position: absolute; top: 10px; bottom: 26px; left: calc(12px + 128px + 10px); right: calc(12px + 58px + 10px); pointer-events: none; }
+  .mark { position: absolute; top: 0; bottom: 0; border-left: 2px dotted rgba(0,0,0,.12); }
+  .mark span { position: absolute; bottom: -22px; transform: translateX(-50%); font-size: 12px; color: var(--text-secondary); white-space: nowrap; }
+  .finish { position: absolute; top: 0; bottom: 0; right: -6px; width: 12px;
+    background-image: linear-gradient(45deg,#222 25%,transparent 25%,transparent 75%,#222 75%),
+                      linear-gradient(45deg,#222 25%,#fff 25%,#fff 75%,#222 75%);
+    background-size: 12px 12px; background-position: 0 0, 6px 6px; border-radius: 2px; }
+  .finish span { position: absolute; bottom: -22px; left: 50%; transform: translateX(-50%); font-size: 12px; font-weight: 700; white-space: nowrap; }
+
+  .cta { text-align: center; margin-top: 18px; }
+  .cta p { margin: 0 0 10px; font-size: 16px; }
+  .btn { display: inline-block; background: var(--accent); color: #fff; text-decoration: none; font-weight: 700;
+         font-size: 18px; padding: 12px 26px; border-radius: 999px; box-shadow: 0 3px 0 rgba(0,0,0,.18); }
+  .btn:hover { filter: brightness(1.05); transform: translateY(-1px); }
+  .updated { text-align: center; font-size: 12px; color: var(--text-secondary); margin-top: 12px; }
+
+  details { margin-top: 10px; font-size: 14px; }
+  summary { cursor: pointer; color: var(--text-secondary); text-align: center; }
+  table { border-collapse: collapse; margin: 10px auto 0; font-variant-numeric: tabular-nums; }
+  th, td { padding: 4px 10px; border-bottom: 1px solid #e6e2d8; text-align: right; }
+  th:first-child, td:first-child { text-align: left; }
+
+  .tip { position: fixed; pointer-events: none; background: #1f1f1f; color: #fff; font-size: 13px; padding: 6px 9px;
+         border-radius: 8px; opacity: 0; transition: opacity .12s; z-index: 10; white-space: nowrap; }
+  .error { background: #fff4e5; border-radius: 12px; padding: 12px; text-align: center; }
+
+  #confetti { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
+
+  @media (max-width: 560px) {
+    .lane { grid-template-columns: 84px 1fr 46px; gap: 6px; height: 48px; }
+    .marks { left: calc(12px + 84px + 6px); right: calc(12px + 46px + 6px); }
+    .name { font-size: 13px; }
+    .runner { font-size: 26px; }
+    .pct { font-size: 15px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .bar, .runner { transition: none; } .runner.bounce, h1 .flag { animation: none; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1><span class="flag">🏁</span> Race to 100%! <span class="flag">🏁</span></h1>
+    <p class="tagline" id="tagline">Every gift, of any size, moves your child's class closer to the finish line!</p>
+  </header>
+
+  <div class="stats" id="stats"></div>
+  <div class="race" id="race" role="img" aria-label="Race chart of donation participation by classroom"></div>
+
+  <div class="cta" id="cta" hidden>
+    <p>It's not about the amount. It's about <strong>every family</strong> taking part!</p>
+    <a class="btn" id="giveBtn" href="#" target="_blank" rel="noopener">Help my class win! 💛</a>
+  </div>
+
+  <p class="updated" id="updated"></p>
+  <details>
+    <summary>See the numbers day by day</summary>
+    <div id="tableWrap"></div>
+  </details>
+</div>
+<div class="tip" id="tip"></div>
+<canvas id="confetti"></canvas>
+
+<script>
+/* ====== EASY SETTINGS (edit these) ======================================== */
+const SETTINGS = {
+  csvFile: "data.csv",
+  // Link for the "Help my class win!" button. Leave "" to hide the button.
+  donateUrl: "",
+  // One runner per lane, in the same order as the CSV columns.
+  runners: ["🐰", "🐢", "🦊", "🐝", "🐞", "🦋", "🦉", "🐸"],
+};
+/* ========================================================================= */
+
+const $ = id => document.getElementById(id);
+
+function parseCSV(text) {
+  const rows = text.trim().split(/\r?\n/).map(r => r.split(",").map(c => c.trim()))
+                   .filter(r => r.some(c => c !== ""));
+  const header = rows.shift();
+  const classes = header.slice(1);
+  const days = rows.map(r => ({
+    date: r[0],
+    values: classes.map((_, i) => {
+      const v = parseFloat(String(r[i + 1] ?? "").replace("%", ""));
+      return Number.isFinite(v) ? Math.max(0, Math.min(100, v)) : null;
+    })
+  }));
+  return { classes, days };
+}
+
+function fmtDate(s) {
+  const d = new Date(s + "T12:00:00");
+  return isNaN(d) ? s : d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+}
+const fmtPct = v => (v == null ? "–" : (Math.round(v * 10) / 10) + "%");
+
+function render({ classes, days }) {
+  const today = days[days.length - 1];
+  const prev = days.length > 1 ? days[days.length - 2] : null;
+  const vals = today.values.map(v => v ?? 0);
+
+  // Rank (ties share a place)
+  const sorted = [...vals].sort((a, b) => b - a);
+  const placeOf = v => sorted.indexOf(v) + 1;
+  const ordinal = n => n + ({ 1: "st", 2: "nd", 3: "rd" }[n] || "th");
+
+  // Stats
+  const finished = vals.filter(v => v >= 100).length;
+  const top = Math.max(...vals);
+  const leaders = classes.filter((_, i) => vals[i] === top);
+  const jumps = prev ? vals.map((v, i) => v - (prev.values[i] ?? 0)) : null;
+  const bestJump = jumps ? Math.max(...jumps) : 0;
+  const jumpers = jumps ? classes.filter((_, i) => jumps[i] === bestJump) : [];
+  $("stats").innerHTML = `
+    <div class="stat"><div class="big">🥇 ${leaders.join(" & ")}</div><div class="small">in the lead at ${fmtPct(top)}</div></div>
+    <div class="stat"><div class="big">${finished} of ${classes.length}</div><div class="small">classes at 100%</div></div>
+    ${bestJump > 0 ? `<div class="stat"><div class="big">🚀 ${jumpers.join(" & ")}</div><div class="small">biggest jump: +${fmtPct(bestJump)} since last update</div></div>` : ""}`;
+
+  if (finished === classes.length) $("tagline").textContent = "WE DID IT! Every class crossed the finish line. Thank you, families! 🎉";
+
+  // Lanes
+  const race = $("race");
+  race.innerHTML = "";
+  classes.forEach((name, i) => {
+    const v = vals[i];
+    const p = prev ? (prev.values[i] ?? 0) : 0;
+    const color = `var(--series-${(i % 8) + 1})`;
+    const delta = prev ? v - p : null;
+    const lane = document.createElement("div");
+    lane.className = "lane";
+    lane.innerHTML = `
+      <div class="name">${name}<span class="rank">${ordinal(placeOf(v))} place</span></div>
+      <div class="run">
+        <div class="bar" style="background:${color}; width:${p}%"></div>
+        <div class="runner" style="left:${p}%">${SETTINGS.runners[i % SETTINGS.runners.length]}</div>
+      </div>
+      <div class="pct">${fmtPct(today.values[i])}${delta != null ? `<span class="delta">${delta > 0 ? "▲ +" + fmtPct(delta) : delta < 0 ? "▼ " + fmtPct(delta) : "no change"}</span>` : ""}</div>`;
+    race.appendChild(lane);
+
+    const runner = lane.querySelector(".runner");
+    const tipText = `${name}: ${fmtPct(today.values[i])} of families have given` +
+                    (v >= 100 ? " 🎉 FINISHED!" : ` · ${fmtPct(100 - v)} to go`);
+    const hit = lane; // whole lane is the hover target
+    hit.addEventListener("mousemove", e => { const t = $("tip"); t.textContent = tipText; t.style.opacity = 1;
+      t.style.left = Math.min(e.clientX + 12, innerWidth - t.offsetWidth - 8) + "px"; t.style.top = (e.clientY + 14) + "px"; });
+    hit.addEventListener("mouseleave", () => { $("tip").style.opacity = 0; });
+
+    // Animate from yesterday to today
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      lane.querySelector(".bar").style.width = v + "%";
+      runner.style.left = v + "%";
+      if (v >= 100) { runner.textContent = runner.textContent + "🏆"; runner.classList.add("bounce"); }
+    }));
+  });
+
+  const marks = document.createElement("div");
+  marks.className = "marks";
+  marks.innerHTML = [25, 50, 75].map(m => `<div class="mark" style="left:${m}%"><span>${m}%</span></div>`).join("") +
+                    `<div class="finish"><span>100%!</span></div>`;
+  race.appendChild(marks);
+
+  // Button
+  if (SETTINGS.donateUrl) { $("giveBtn").href = SETTINGS.donateUrl; $("cta").hidden = false; }
+
+  $("updated").textContent = `Updated ${fmtDate(today.date)}`;
+
+  // Table view
+  $("tableWrap").innerHTML = `<table><thead><tr><th>Date</th>${classes.map(c => `<th>${c}</th>`).join("")}</tr></thead><tbody>` +
+    [...days].reverse().map(d => `<tr><td>${d.date}</td>${d.values.map(v => `<td>${fmtPct(v)}</td>`).join("")}</tr>`).join("") +
+    `</tbody></table>`;
+
+  if (finished > 0) setTimeout(confetti, 1500);
+}
+
+function confetti() {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const c = $("confetti"), ctx = c.getContext("2d");
+  c.width = innerWidth; c.height = innerHeight;
+  const colors = ["#257de0","#f47230","#00b894","#f2a600","#ee7fac","#6a4ce2","#ec4647"];
+  const bits = Array.from({ length: 140 }, () => ({ x: Math.random() * c.width, y: -20 - Math.random() * c.height * .5,
+    r: 4 + Math.random() * 5, vx: -1 + Math.random() * 2, vy: 2 + Math.random() * 3, a: Math.random() * 6, col: colors[Math.random() * colors.length | 0] }));
+  let frames = 0;
+  (function tick() {
+    ctx.clearRect(0, 0, c.width, c.height);
+    bits.forEach(b => { b.x += b.vx; b.y += b.vy; b.a += .1; ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(b.a);
+      ctx.fillStyle = b.col; ctx.fillRect(-b.r / 2, -b.r / 2, b.r, b.r * 1.6); ctx.restore(); });
+    if (++frames < 240) requestAnimationFrame(tick); else ctx.clearRect(0, 0, c.width, c.height);
+  })();
+}
+
+// Cache-buster so a fresh git push shows up without waiting on old copies
+fetch(SETTINGS.csvFile + "?v=" + Date.now(), { cache: "no-store" })
+  .then(r => { if (!r.ok) throw new Error(r.status); return r.text(); })
+  .then(t => render(parseCSV(t)))
+  .catch(err => { $("race").innerHTML = `<div class="error">Couldn't load the scoreboard (${err.message}). Please check back soon!</div>`; });
+</script>
+</body>
+</html>
